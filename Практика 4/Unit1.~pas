@@ -1,0 +1,171 @@
+unit Unit1;
+
+interface
+
+uses
+  Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  Dialogs, StdCtrls, Grids, ComCtrls;
+
+type
+  TForm1 = class(TForm)
+    Label1: TLabel;   // "Время цикла безлюдной работы ГПС, мин"
+    Label2: TLabel;   // "Допустимая недогрузка, %"
+    Label3: TLabel;   // "Число станков в ГПС"
+    Edit1: TEdit;     // F  (мин)
+    Edit2: TEdit;     // dF (%)
+    Edit3: TEdit;     // Cp (шт)
+    Button1: TButton; // "Сформировать варианты сменного задания"
+    StringGrid1: TStringGrid;
+    UpDown1: TUpDown;
+    UpDown3: TUpDown;
+    UpDown2: TUpDown;
+
+    procedure FormCreate(Sender: TObject);
+    procedure Button1Click(Sender: TObject);
+  private
+    procedure Razmetka;      // шапка таблицы
+    procedure Uvyod;         // вывод текущего варианта
+    function  Proverka: Boolean; // проверка границ
+  end;
+
+var
+  Form1: TForm1;
+
+implementation
+
+{$R *.dfm}
+
+const
+  L   = 5;    // номенклатура изделий
+  Max = 100;  // максимальное число изделий каждого наименования
+  X   = 5;    // шаг приращения партии запуска
+  // трудоемкость единицы каждого вида (мин/шт, пример)
+  t: array[1..L] of Real = (23, 17.5, 7.5, 18.7, 13.4);
+
+var
+  // входные (задаются пользователем)
+  F:  Real;   // время цикла безналадочной работы ГПС, мин
+  dF: Real;   // допустимая недогрузка, %
+  Cp: Integer;// число станков в ГПС, шт
+
+  // рабочие
+  N: array[1..L] of Integer; // партии запуска по видам
+  s: Integer;                // текущая строка вывода в StringGrid1
+
+{------------------------------------------------------------------------------}
+procedure TForm1.FormCreate(Sender: TObject);
+begin
+  Caption := 'Формирование вариантов сменного задания';
+
+  // значения по умолчанию
+  Edit1.Text := '480'; // F, мин
+  Edit2.Text := '1';   // dF, %
+  Edit3.Text := '5';   // Cp, шт
+
+  // первичная настройка таблицы
+  with StringGrid1 do
+  begin
+    FixedRows := 1;
+    FixedCols := 0;
+    RowCount  := 2;             // заголовок + первая строка данных
+    ColCount  := L + 2;         // № + L столбцов N[i] + Nсум
+    DefaultColWidth := 80;
+  end;
+
+  Razmetka; // сразу нарисуем шапку
+end;
+
+{------------------------------------------------------------------------------}
+procedure TForm1.Razmetka;
+var
+  i: Integer;
+begin
+  with StringGrid1 do
+  begin
+    Cells[0, 0] := '№';
+    for i := 1 to L do
+      Cells[i, 0] := 'N' + IntToStr(i);
+    Cells[L + 1, 0] := 'Nсум';
+  end;
+end;
+
+{------------------------------------------------------------------------------}
+procedure TForm1.Uvyod;
+var
+  Nsum, i: Integer;
+begin
+  // подсчитать сумму партий
+  Nsum := 0;
+  for i := 1 to L do
+    Nsum := Nsum + N[i];
+
+  // перейти на новую строку, если надо
+  Inc(s);
+  if s >= StringGrid1.RowCount then
+    StringGrid1.RowCount := s + 1;
+
+  // вывести строку
+  StringGrid1.Cells[0, s] := IntToStr(s);
+  for i := 1 to L do
+    StringGrid1.Cells[i, s] := IntToStr(N[i]);
+  StringGrid1.Cells[L + 1, s] := IntToStr(Nsum);
+end;
+
+{------------------------------------------------------------------------------}
+function TForm1.Proverka: Boolean;
+var
+  S: Real;
+  i: Integer;
+begin
+  // суммарная трудоемкость варианта (мин)
+  S := 0;
+  for i := 1 to L do
+    S := S + t[i] * N[i];
+
+  // проверка по границам загрузки:
+  // нижняя = F*Cp*(1 - dF/100), верхняя = F*Cp
+  Result := ((F * Cp * (1 - dF / 100)) <= S) and (S <= (F * Cp));
+end;
+
+{------------------------------------------------------------------------------}
+procedure TForm1.Button1Click(Sender: TObject);
+var
+  i, k: Integer;
+begin
+  // читаем исходные данные
+  F  := StrToFloatDef(Edit1.Text, 0); // мин
+  dF := StrToFloatDef(Edit2.Text, 0); // %
+  Cp := StrToIntDef  (Edit3.Text, 0); // шт
+
+  // очистка таблицы (оставим только шапку)
+  s := 0;
+  StringGrid1.RowCount := 2;  // заголовок + одна строка
+  Razmetka;
+
+  // начальные значения партий
+  for i := 1 to L do
+    N[i] := 0;
+  i := 1;
+
+  // перебор вариантов
+  repeat
+    while N[i] < Max do
+    begin
+      N[i] := N[i] + X; // приращение партии i-го изделия
+
+      if i > 1 then           // все предыдущие обнуляем
+        for k := i - 1 downto 1 do
+          N[k] := 0;
+
+      if Proverka then        // если вариант подходит — выводим
+        Uvyod;
+
+      i := 1;                 // снова начинаем с первого вида
+    end;
+
+    Inc(i);                   // переходим к следующему виду
+  until i > L;
+end;
+
+end.
+
